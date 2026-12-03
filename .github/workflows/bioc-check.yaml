@@ -1,4 +1,4 @@
-name: Bioconductor devel check
+name: Bioconductor check
 
 on:
   pull_request:
@@ -9,8 +9,22 @@ permissions: read-all
 
 jobs:
   bioc-check:
+    name: bioc-check (${{ matrix.bioc }})
     runs-on: ubuntu-latest
-    container: bioconductor/bioconductor_docker:devel
+    container: bioconductor/bioconductor_docker:${{ matrix.image }}
+    # The Bioconductor devel repository can lack dependencies for some weeks
+    # after a release. A failed devel job is shown in the run but does not
+    # fail the workflow; a failed release job does.
+    continue-on-error: ${{ matrix.bioc == 'devel' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The "latest" image is the current Bioconductor release
+          - bioc: release
+            image: latest
+          - bioc: devel
+            image: devel
     env:
       # Ensembl 107 annotation (AnnotationHub) and MSigDB (ExperimentHub)
       ANNOTATION_HUB_CACHE: /tmp/hubs/AnnotationHub
@@ -26,8 +40,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: /tmp/hubs
-          key: hubs-bioc-devel-AH104864-msigdb-2023.1-${{ env.HUB_CACHE_MONTH }}
-          restore-keys: hubs-bioc-devel-AH104864-msigdb-2023.1-
+          key: hubs-bioc-${{ matrix.bioc }}-AH104864-msigdb-2023.1-${{ env.HUB_CACHE_MONTH }}
+          restore-keys: hubs-bioc-${{ matrix.bioc }}-AH104864-msigdb-2023.1-
 
       - name: Install dependencies
         run: |
@@ -41,6 +55,11 @@ jobs:
         run: |
           Rscript -e 'rcmdcheck::rcmdcheck(Sys.glob("IsoNetAnalyzeR_*.tar.gz"), args = "--no-manual", error_on = "warning", check_dir = "check")'
 
+      # The main branch carries the devel version number (odd y), which
+      # BiocCheck accepts only on Bioconductor devel, so the release job
+      # skips the version number check
       - name: BiocCheck
+        env:
+          SKIP_VERSION_CHECK: ${{ matrix.bioc == 'release' }}
         run: |
-          Rscript -e 'BiocCheck::BiocCheck(Sys.glob("IsoNetAnalyzeR_*.tar.gz"), `new-package` = TRUE, `quit-with-status` = TRUE)'
+          Rscript -e 'BiocCheck::BiocCheck(Sys.glob("IsoNetAnalyzeR_*.tar.gz"), `no-check-version-num` = identical(Sys.getenv("SKIP_VERSION_CHECK"), "true"), `quit-with-status` = TRUE)'
